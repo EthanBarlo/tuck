@@ -54,8 +54,22 @@ final class LayoutModel {
     }
 
     func requestTrust() {
-        // Coming back to Tuck makes the Arrange window key, which re-checks and refreshes.
-        PermissionGuide.shared.show(.accessibility, onGranted: { NSApp.activate() })
+        PermissionGuide.shared.show(.accessibility) { [controller] _ in
+            // Granted or not, bring the Arrange window back in front of whatever macOS
+            // activated when System Settings closed. Becoming key re-checks and refreshes.
+            controller.openArrangeWindow()
+        }
+    }
+
+    func requestScreenRecording() {
+        PermissionGuide.shared.show(.screenRecording) { [controller] outcome in
+            // Screen Recording only takes effect after Tuck relaunches.
+            if outcome.granted || outcome.dropped {
+                relaunchIntoArrange()
+            } else {
+                controller.openArrangeWindow()
+            }
+        }
     }
 
     func appIcon(for item: MenuBarItem) -> NSImage {
@@ -448,6 +462,7 @@ final class ArrangeWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        PermissionGuide.resumeArrangingAfterRelaunch(false)
         controller.endArranging()
     }
 
@@ -476,8 +491,8 @@ private struct ArrangeView: View {
                 Banner(
                     symbol: "eye", tint: .blue,
                     title: "See the real icons",
-                    detail: "Allow Screen Recording so Tuck can show each icon as it looks in the menu bar. It's used only while this window is open. Relaunch Tuck after allowing it.",
-                    buttons: [("Allow…", { PermissionGuide.shared.show(.screenRecording) }), ("Relaunch", relaunch)])
+                    detail: "Allow Screen Recording so Tuck can show each icon as it looks in the menu bar. It's used only while this window is open. Tuck relaunches itself once it's allowed.",
+                    buttons: [("Allow…", { model.requestScreenRecording() }), ("Relaunch", relaunchIntoArrange)])
             }
 
             ForEach(Section.allCases) { section in
@@ -507,13 +522,16 @@ private struct ArrangeView: View {
         .frame(minWidth: 720, minHeight: 360)
     }
 
-    private func relaunch() {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-n", Bundle.main.bundlePath, "--args", "--arrange"]
-        try? process.run()
-        NSApp.terminate(nil)
-    }
+}
+
+/// Starts a fresh Tuck with the Arrange window open, then quits this one.
+@MainActor
+func relaunchIntoArrange() {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-n", Bundle.main.bundlePath, "--args", "--arrange"]
+    try? process.run()
+    NSApp.terminate(nil)
 }
 
 private struct Banner: View {

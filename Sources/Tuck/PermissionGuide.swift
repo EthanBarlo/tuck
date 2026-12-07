@@ -41,20 +41,33 @@ enum Permission {
 final class PermissionGuide {
     static let shared = PermissionGuide()
 
+    /// What happened, passed to `show`'s completion.
+    struct Outcome {
+        var granted: Bool
+        /// Tuck was dropped into the list, so it was probably turned on even if macOS won't say
+        /// so until Tuck relaunches (Screen Recording works that way).
+        var dropped: Bool
+    }
+
     private let state = GuideState()
     private var panel: NSPanel?
     private var timer: Timer?
     private var started = Date()
     private var sawSettingsWindow = false
-    private var onGranted: (() -> Void)?
+    private var onDone: ((Outcome) -> Void)?
 
-    func show(_ permission: Permission, onGranted: (() -> Void)? = nil) {
+    func show(_ permission: Permission, onDone: @escaping (Outcome) -> Void) {
         state.permission = permission
         state.dropped = false
-        self.onGranted = onGranted
+        self.onDone = onDone
         log.info("guide: opening \(permission.name, privacy: .public)")
         started = Date()
         sawSettingsWindow = false
+        Self.resumeArrangingAfterRelaunch(true)
+
+        if permission == .accessibility && !permission.isGranted {
+            removeStaleRow(permission)
+        }
 
         // Deliberately no system prompt (AXIsProcessTrustedWithOptions or
         // CGRequestScreenCaptureAccess): its alert would cover the list you need to drag into.
@@ -75,19 +88,67 @@ final class PermissionGuide {
         panel?.orderOut(nil)
     }
 
+    private func finish(granted: Bool) {
+        close()
+        let onDone = self.onDone
+        self.onDone = nil
+        onDone?(Outcome(granted: granted, dropped: state.dropped))
+    }
+
+    /// A Tuck row that's switched on but doesn't count: left by a copy of Tuck signed
+    /// differently (a development build, or an older install). macOS matches rows by signature,
+    /// and dropping Tuck in again doesn't replace the row, so remove it first. Accessibility
+    /// grants apply right away, so "not granted" here really means the row is off or stale.
+    private func removeStaleRow(_ permission: Permission) {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", bundleID]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            log.info("guide: cleared old Accessibility row (tccutil exit \(process.terminationStatus))")
+        } catch {
+            log.error("guide: couldn't run tccutil: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    // MARK: Resuming after a relaunch
+
+    private static let resumeKey = "ResumeArrangingUntil"
+
+    /// macOS offers to "Quit & Reopen" Tuck after a Screen Recording change, and the reopened
+    /// Tuck would otherwise come back without the Arrange window. Remember for a few minutes
+    /// that the user was setting up permissions.
+    static func resumeArrangingAfterRelaunch(_ resume: Bool) {
+        if resume {
+            UserDefaults.standard.set(Date().addingTimeInterval(300), forKey: resumeKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: resumeKey)
+        }
+    }
+
+    /// Whether this launch should reopen the Arrange window. Only answers yes once.
+    static func shouldResumeArranging() -> Bool {
+        guard let until = UserDefaults.standard.object(forKey: resumeKey) as? Date else { return false }
+        resumeArrangingAfterRelaunch(false)
+        return until > Date()
+    }
+
     private func tick() {
         if state.permission.isGranted {
             log.info("guide: \(self.state.permission.name, privacy: .public) granted")
-            close()
-            onGranted?()
+            finish(granted: true)
             return
         }
         guard let frame = settingsWindowFrame() else {
             // Give System Settings a few seconds to open. Once it has, its window closing means
             // the user is done with it.
             if sawSettingsWindow || Date().timeIntervalSince(started) > 10 {
-                log.info("guide: System Settings closed or never appeared (saw it: \(self.sawSettingsWindow))")
-                close()
+                log.info("guide: System Settings closed or never appeared (saw it: \(self.sawSettingsWindow), dropped: \(self.state.dropped))")
+                finish(granted: false)
             }
             return
         }

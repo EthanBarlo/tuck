@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds build/Tuck.app.
 #
-#   ./scripts/build.sh                 a fast build for this Mac, signed for development
+#   ./scripts/build.sh                 a fast build for this Mac
 #   RELEASE=1 ./scripts/build.sh       a universal build signed with Developer ID and the
 #                                      hardened runtime, ready to notarize
 #
@@ -17,11 +17,13 @@ BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 
 if [ "$RELEASE" = 1 ]; then
   ARCH_FLAGS="--arch arm64 --arch x86_64"
-  CERT="Developer ID Application"
 else
   ARCH_FLAGS=""
-  CERT="Apple Development"
 fi
+# The first certificate in the keychain whose name starts with $1.
+certificate() {
+  security find-identity -v -p codesigning 2>/dev/null | sed -n "s/.*\"\($1:[^\"]*\)\".*/\1/p" | head -1
+}
 
 # shellcheck disable=SC2086
 swift build -c release $ARCH_FLAGS
@@ -37,14 +39,17 @@ cp Resources/Tuck.icns Resources/Assets.car "$APP/Contents/Resources/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" \
   -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 
-# Development builds are signed with a stable identity when there is one, so macOS keeps the
-# Accessibility and Screen Recording permissions across rebuilds. Ad-hoc signatures change every
-# build, which makes macOS forget them.
-IDENTITY="${TUCK_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
-  | sed -n "s/.*\"\($CERT:[^\"]*\)\".*/\1/p" | head -1)}"
+# macOS matches permission rows by signature. Development builds use the same Developer ID
+# certificate as releases when there is one, so a permission granted to either works for both and
+# survives rebuilds. Otherwise they use an Apple Development certificate, and ad hoc as a last
+# resort (ad-hoc signatures change every build, so macOS forgets permissions each time).
+IDENTITY="${TUCK_SIGN_IDENTITY:-$(certificate "Developer ID Application")}"
+if [ "$RELEASE" != 1 ] && [ -z "$IDENTITY" ]; then
+  IDENTITY="$(certificate "Apple Development")"
+fi
 if [ "$RELEASE" = 1 ]; then
   if [ -z "$IDENTITY" ]; then
-    echo "No \"$CERT\" certificate in your keychain. A release needs one." >&2
+    echo "No \"Developer ID Application\" certificate in your keychain. A release needs one." >&2
     exit 1
   fi
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"

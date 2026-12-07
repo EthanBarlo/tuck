@@ -7,7 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         migrateSettings()
         controller = StatusBarController()
-        if CommandLine.arguments.contains("--arrange") {
+        // Also reopen it when macOS restarted Tuck after a permission change.
+        let resume = PermissionGuide.shouldResumeArranging()
+        if CommandLine.arguments.contains("--arrange") || resume {
             controller?.openArrangeWindow()
         }
     }

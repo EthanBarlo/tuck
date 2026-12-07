@@ -7,15 +7,8 @@ private let log = Logger(subsystem: "io.github.ethanbarlo.tuck", category: "capt
 /// Takes a picture of each menu bar item so the Arrange window can show what it really looks like.
 /// Needs Screen Recording permission, and runs only when the Arrange window refreshes.
 enum IconCapture {
-    static var allowed: Bool { CGPreflightScreenCaptureAccess() }
-
-    static func requestAccess() {
-        // Adds Tuck to the Screen Recording list. macOS applies the grant after Tuck relaunches.
-        _ = CGRequestScreenCaptureAccess()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
-    }
+    /// Asked for through `PermissionGuide`. macOS applies a new grant after Tuck relaunches.
+    static var allowed: Bool { Permission.screenRecording.isGranted }
 
     /// Whether captured icons are drawn light (for a dark menu bar), judged by the average
     /// brightness of their visible pixels. More reliable than asking for the menu bar's appearance.

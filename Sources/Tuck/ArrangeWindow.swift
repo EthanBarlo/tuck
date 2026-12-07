@@ -54,11 +54,8 @@ final class LayoutModel {
     }
 
     func requestTrust() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        trusted = AXIsProcessTrustedWithOptions(options)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        // Coming back to Tuck makes the Arrange window key, which re-checks and refreshes.
+        PermissionGuide.shared.show(.accessibility, onGranted: { NSApp.activate() })
     }
 
     func appIcon(for item: MenuBarItem) -> NSImage {
@@ -480,7 +477,7 @@ private struct ArrangeView: View {
                     symbol: "eye", tint: .blue,
                     title: "See the real icons",
                     detail: "Allow Screen Recording so Tuck can show each icon as it looks in the menu bar. It's used only while this window is open. Relaunch Tuck after allowing it.",
-                    buttons: [("Allow…", { IconCapture.requestAccess() }), ("Relaunch", relaunch)])
+                    buttons: [("Allow…", { PermissionGuide.shared.show(.screenRecording) }), ("Relaunch", relaunch)])
             }
 
             ForEach(Section.allCases) { section in

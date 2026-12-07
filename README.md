@@ -33,7 +33,7 @@ When you press Apply, Tuck:
 - **Accessibility:** needed to read where icons are and to move them.
 - **Screen Recording:** needed to show real icon images and to move off-screen icons. Without it, the window shows app icons instead.
 
-The **Open Settings** and **Allow…** buttons open the right page of System Settings with a small panel underneath it. Drag Tuck from the panel into the list, then turn on its switch. When you close System Settings, Tuck comes back to the Arrange window. After Screen Recording, it relaunches itself, since macOS only applies that permission to a fresh launch.
+The **Open Settings** and **Allow…** buttons open the right page of System Settings with a small panel underneath it. Drag Tuck from the panel into the list, then turn on its switch. Once it's on, Tuck closes System Settings and comes back to the Arrange window. After Screen Recording, it relaunches itself, since macOS only applies that permission to a fresh launch.
 
 Tuck only uses these while the Arrange window is open. The rest of the time it just sits in the menu bar. It doesn't poll, take screenshots or run anything in the background.
 

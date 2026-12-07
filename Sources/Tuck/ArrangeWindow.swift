@@ -444,8 +444,8 @@ final class ArrangeWindowController: NSObject, NSWindowDelegate {
             self.window = window
         }
         controller.beginArranging()
-        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+        bringTuckToFront()
         Task { await model.refresh() }
     }
 
@@ -522,6 +522,20 @@ private struct ArrangeView: View {
         .frame(minWidth: 720, minHeight: 360)
     }
 
+}
+
+/// Makes Tuck the active app, even when another app is in front.
+///
+/// Since macOS 14, `NSApp.activate()` is only a request, and macOS turns it down unless the app in
+/// front hands over. When System Settings quits, macOS gives focus to the previous app, so the
+/// request fails and the Arrange window stays behind it. Asking Launch Services to open Tuck
+/// works like clicking it in the Dock, which macOS allows (tested on macOS 26).
+@MainActor
+func bringTuckToFront() {
+    NSApp.activate()
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = true
+    NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config, completionHandler: nil)
 }
 
 /// Starts a fresh Tuck with the Arrange window open, then quits this one.

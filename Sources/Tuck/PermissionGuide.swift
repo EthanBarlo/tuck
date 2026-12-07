@@ -92,7 +92,28 @@ final class PermissionGuide {
         close()
         let onDone = self.onDone
         self.onDone = nil
-        onDone?(Outcome(granted: granted, dropped: state.dropped))
+        let outcome = Outcome(granted: granted, dropped: state.dropped)
+
+        // Once it's granted, System Settings has done its job, so close it. Left open, it would
+        // sit behind the Arrange window, and closing it later hands focus to another app. It has
+        // only one window, so Tuck can't open a separate one just for this, and leaving the
+        // user's window on the privacy page would be worse than closing it.
+        guard granted, let settings = Self.settingsApp else {
+            onDone?(outcome)
+            return
+        }
+        // Come forward first, then quit System Settings in the background. The other way round,
+        // macOS hands focus to the next app in the ⌘Tab order when Settings quits, and Tuck, a
+        // menu bar app, isn't in it, so another app flashes up before Tuck takes focus back.
+        bringTuckToFront()
+        Task { @MainActor in
+            for _ in 0..<15 where !NSApp.isActive {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            settings.terminate()
+            log.info("guide: closing System Settings (Tuck active: \(NSApp.isActive))")
+            onDone?(outcome)
+        }
     }
 
     /// A Tuck row that's switched on but doesn't count: left by a copy of Tuck signed
@@ -174,11 +195,14 @@ final class PermissionGuide {
 
     private static let settingsBundleID = "com.apple.systempreferences"
 
+    private static var settingsApp: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: settingsBundleID).first
+    }
+
     /// The System Settings window in AppKit screen coordinates (origin bottom left). Window bounds
     /// don't need Screen Recording; only window titles do.
     private func settingsWindowFrame() -> CGRect? {
-        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: Self.settingsBundleID)
-            .first?.processIdentifier else { return nil }
+        guard let pid = Self.settingsApp?.processIdentifier else { return nil }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
         let frames = list.compactMap { info -> CGRect? in
